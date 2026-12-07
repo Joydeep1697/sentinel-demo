@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentinel</title>
+  <link rel="stylesheet" href="static/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="static/style.css">
+  <link rel="stylesheet" href="static/static-demo.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo">◆</span> Sentinel
+      <span class="sub">Agentic flood response · April 2024 Dubai storm replay</span>
+    </div>
+    <div class="hdr-right">
+      <div class="watch">
+        <input id="watch-q" type="search" placeholder="Watch any place live: type a city…" autocomplete="off" title="Search any city, town or district on Earth">
+        <ul id="watch-results" hidden></ul>
+      </div>
+      <button id="watch-me" class="hbtn" title="Watch where you are now (asks your browser for your location)">📍 My location</button>
+      <button id="watch-map" class="hbtn" title="Then click anywhere on the map">Pick on map</button>
+      <select id="scenario" title="Live places, and past disasters (backtests)"></select>
+      <span id="modes" class="modes"></span>
+      <button id="me-btn" class="hbtn alertbtn" title="Personal alerts for where you are: calls for immediate danger, pop-ups for warnings">🔔 My alerts</button>
+      <a class="auditlink" href="/world" title="Every danger on the planet Sentinel is watching, on the live globe">🌍 World watch</a>
+      <a class="auditlink" href="/audit" target="_blank" rel="noopener" title="Every agent decision and why">Audit log</a>
+      <span class="badge" title="Hand-set, uncalibrated model. Fictional residents. Not for operational use.">PROTOTYPE · SIMULATION</span>
+    </div>
+  </header>
+
+  <main>
+    <div id="mapwrap">
+      <div id="map"></div>
+      <div id="approval-toast" hidden></div>
+      <div id="watch-job" hidden><b id="wj-title"></b>
+        <div id="wj-step"></div><div class="wj-track"><i id="wj-bar"></i></div><div id="wj-time" class="muted"></div>
+        <details><summary class="muted">Details</summary><pre id="wj-log"></pre></details>
+        <button id="wj-cancel" class="hbtn">Hide</button></div>
+      <div id="pick-hint" hidden>Click anywhere on the map to watch that place live · <a href="#" id="pick-cancel">cancel</a></div>
+      <div id="summary" hidden></div>
+      <div id="live-call" hidden></div>
+    </div>
+
+    <aside id="panel">
+      <section class="clock">
+        <div><div id="clock-date">—</div><div id="clock-time">--:--</div></div>
+        <div class="rain"><b id="stat-rain">0.0</b><span>mm/h rain</span></div>
+      </section>
+
+      <section class="stats">
+        <div><b id="m-warned">0</b><span>warned</span></div>
+        <div><b id="m-helped" class="ok">0</b><span>helped out</span></div>
+        <div><b id="m-missed" class="bad">0</b><span>missed</span></div>
+        <div><b id="m-calls">0</b><span>calls</span></div>
+        <div><b id="m-drones">0</b><span>drone flights</span></div>
+        <div><b id="m-hosp">0</b><span>hospital alerts</span></div>
+      </section>
+
+      <nav class="tabs">
+        <button data-tab="live" id="tab-live-btn" hidden title="Every hazard on today's real data">Live</button>
+        <button data-tab="feed" class="on">Agents</button>
+        <button data-tab="approvals">Approvals <i id="appr-count"></i></button>
+        <button data-tab="calls">Calls</button>
+        <button data-tab="zones">Zones</button>
+        <button data-tab="cell">Cell</button>
+        <button data-tab="check" title="Prediction vs what satellites saw">Check</button>
+      </nav>
+      <section id="tab-live" class="tab"><div id="liveboard" class="muted">Loading the live board…</div></section>
+      <section id="tab-feed" class="tab on"><ol id="feed" class="feed"></ol></section>
+      <section id="tab-approvals" class="tab"><div id="approvals"></div></section>
+      <section id="tab-calls" class="tab"><div id="calls"></div></section>
+      <section id="tab-zones" class="tab"><ol id="hotspots"></ol></section>
+      <section id="tab-check" class="tab"><div id="check" class="muted">No satellite comparison yet: run python -m sentinel.validation.</div></section>
+      <section id="tab-cell" class="tab"><div id="explain" class="muted">Click any cell on the map to see why it has its risk.</div></section>
+    </aside>
+  </main>
+
+  <footer id="timeline">
+    <div class="controls">
+      <button id="btn-play" title="Play / pause (space)">▶</button>
+      <select id="speed" title="Playback speed">
+        <option value="live">real time (live)</option>
+        <option value="1">10 min/s</option>
+        <option value="3" selected>30 min/s</option>
+        <option value="6">1 h/s</option>
+        <option value="12">2 h/s</option>
+      </select>
+      <button id="btn-step" title="Advance 10 minutes (→)">+10 min</button>
+      <button id="btn-reset" title="Restart the replay">Reset</button>
+      <label class="chk" title="Pause playback when an agent asks for human approval"><input type="checkbox" id="pause-on-approval" checked> pause for approvals</label>
+      <label class="chk" id="browser-call-label" title="Free live call: the lead resident's call rings here, you answer by voice (restarts the replay)"><input type="checkbox" id="browser-call"> 📞 answer <span id="lead-name">Fatima</span>'s call myself</label>
+    </div>
+    <div class="track">
+      <canvas id="rainchart" height="44"></canvas>
+    </div>
+    <div class="legend">
+      <span><i class="dot" style="background:#94a3b8"></i>registered</span>
+      <span><i class="dot" style="background:#38bdf8"></i>calling</span>
+      <span><i class="dot" style="background:#a3e635"></i>warned</span>
+      <span><i class="dot" style="background:#f59e0b"></i>needs help</span>
+      <span><i class="dot" style="background:#c084fc"></i>volunteer en route</span>
+      <span><i class="dot" style="background:#2dd4bf"></i>helped to safety</span>
+      <span><i class="dot" style="background:#ef4444"></i>unreachable</span>
+    </div>
+  </footer>
+
+  <script src="static/vendor/leaflet/leaflet.js"></script>
+  <script src="static/static-shim.js"></script>
+  <script src="static/app.js"></script>
+  <dialog id="placedlg">
+    <h3>Run Sentinel anywhere on Earth</h3>
+    <p class="muted">Terrain, rain, neighbourhoods, hospitals and roads are fetched for the place you pick (free, global data). Residents are always fictional.</p>
+    <div class="row"><input id="pd-q" type="search" placeholder="City, town or district…"><button id="pd-go">Search</button></div>
+    <ul id="pd-results"></ul>
+    <div class="row">
+      <label><input type="radio" name="pd-sc" id="pd-live" checked> Live forecast</label>
+      <label><input type="radio" name="pd-sc" id="pd-drill"> Flood drill</label>
+      <label><input type="radio" name="pd-sc" id="pd-past"> Past dates</label>
+    </div>
+    <div class="row" id="pd-dates" hidden><input type="date" id="pd-start"> to <input type="date" id="pd-end"> <span class="muted">(1 to 10 days)</span></div>
+    <div class="row"><label>Area <input type="range" id="pd-size" min="4" max="22" value="14" oninput="this.nextElementSibling.textContent = this.value * 2 + ' km wide'"><span>28 km wide</span></label></div>
+    <pre id="pd-log"></pre>
+    <div class="row end"><button id="pd-close">Close</button><button id="pd-build" class="primary" disabled>Build and open</button></div>
+  </dialog>
+  <dialog id="medlg">
+    <div class="me-head"><h3>🔔 My alerts</h3><button id="me-close" class="hbtn">Close</button></div>
+    <p class="muted">Sentinel watches live weather, rivers, earthquakes and official disaster alerts for where you are, every few minutes,
+      like a government alert service. <b class="t-emergency">Emergency</b> (danger now or within 3 h): your phone rings.
+      <b class="t-warning">Warning</b> (within 3 days) and <b class="t-advisory">Advisory</b>: a pop-up.</p>
+    <h4>1 · Where you are</h4>
+    <div id="me-where" class="muted">not set</div>
+    <div class="me-row"><button id="me-geo" class="hbtn">📍 Use my location</button><button id="me-here" class="hbtn">Use the place on the map</button></div>
+    <h4>2 · Pop-ups and alarm on your phone (free)</h4>
+    <ol class="me-steps">
+      <li>Install the free <b>ntfy</b> app (<a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Android</a>,
+        <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">iPhone</a>). No account needed.</li>
+      <li>Tap <b>+</b> and subscribe to your private topic: <code id="me-topic">…</code> <button id="me-copy" class="hbtn small">Copy</button></li>
+      <li>Android: in the topic's settings, allow it to <b>override Do Not Disturb</b>, so emergencies ring even on silent.</li>
+    </ol>
+    <h4>3 · How emergencies ring you</h4>
+    <div id="me-call" class="muted">…</div>
+    <h4>4 · Pop-ups on this computer</h4>
+    <div class="me-row"><button id="me-notif" class="hbtn">Allow browser pop-ups</button><span id="me-notif-st" class="muted"></span></div>
+    <h4>Test it</h4>
+    <div class="me-row"><button id="me-t-warn" class="hbtn">Test pop-up</button><button id="me-t-emg" class="hbtn">Test emergency alarm</button>
+      <button id="me-t-call" class="hbtn" hidden>Test phone call</button><button id="me-check" class="hbtn">Check now</button></div>
+    <div id="me-msg" class="muted"></div>
+    <h4>Right now</h4>
+    <div id="me-alerts"></div>
+    <div id="me-sources" class="muted small"></div>
+    <p class="muted small">Prototype, not an official warning service: always follow your local authorities.</p>
+  </dialog>
+  <div id="alarm" hidden>
+    <div class="alarm-box">
+      <div class="alarm-tag">EMERGENCY ALERT</div>
+      <h2 id="alarm-title"></h2>
+      <p id="alarm-detail"></p>
+      <p id="alarm-action" class="alarm-action"></p>
+      <p id="alarm-src" class="muted small"></p>
+      <button id="alarm-ok">I'm safe · stop the alarm</button>
+    </div>
+  </div>
+  
+</body>
+</html>
