@@ -189,16 +189,25 @@
       const zones = v.top_zones.slice(0, 5).map((z) => `<tr><td>${esc(z.zone)}</td><td>${z.observed_wet_cells}</td><td>${z.predicted_high_cells}</td></tr>`).join("");
       return `<div class="card"><h4>${esc(v.label)}</h4>
         <div class="checknums"><div><b>${v.auc.toFixed(2)}</b><span>AUC (0.5 = guessing)</span></div>
-          <div><b>${v.lift ?? "–"}×</b><span>more likely wet if flagged</span></div>
-          <div><b>${pct(v.recall)}</b><span>of wet cells flagged</span></div></div>
+          <div><b>${v.lift ?? "–"}×</b><span>more likely ${v.signal === "change" ? "changed" : "wet"} if flagged</span></div>
+          <div><b>${pct(v.recall)}</b><span>of ${v.signal === "change" ? "changed" : "wet"} cells flagged</span></div></div>
         <div class="meta">${v.cells_observed_wet} ${k === "obs" && v.signal === "change" ? "changed" : "wet"} cells of ${v.cells_seen} the satellite could see.${v.risk_frames_until ? ` Prediction uses only data up to ${v.risk_frames_until.slice(5).replace("T", " ")}.` : " Compared with the highest risk the Predictor gave each cell during the event."}</div>
+        ${v.before_first_flood ? `<div class="meta"><b>Using only the hours before the first flood</b> (risk up to ${esc(v.before_first_flood.risk_frames_until.slice(5).replace("T", " "))}): AUC ${v.before_first_flood.auc.toFixed(2)}, ${v.before_first_flood.lift ?? "–"}× more likely changed if flagged.</div>` : ""}
         <table class="ztable"><tr><th>Most water seen in</th><th>wet</th><th>flagged</th></tr>${zones}</table>
         <button data-sat="${esc(layerName)}">Show on map</button></div>`;
     };
+    const rec = validation.records;
+    const fmt = (t) => t ? t.slice(5).replace("T", " ") : "–";
+    const recCard = !rec ? "" : `<div class="card"><h4>Records check: did Sentinel warn before each place was hit?</h4>
+        <div class="checknums"><div><b>${rec.warned_in_time} of ${rec.places_hit}</b><span>damaged places warned before the first flood</span></div>
+          ${rec.milestones.map((x) => `<div><b>${x.lead_h} h</b><span>warning before the ${esc(x.label)}</span></div>`).join("")}</div>
+        <table class="ztable"><tr><th>Place (damage on record)</th><th>warned</th><th>ahead of ${fmt(rec.first_flood)}</th></tr>
+          ${rec.places.map((r) => `<tr title="${esc(r.record)}"><td>${esc(r.zone)}</td><td>${r.warned_at ? fmt(r.warned_at) + ` <span class="meta">${esc(r.warned_by)}</span>` : "not warned"}</td><td>${r.lead_h == null ? "–" : (r.lead_h > 0 ? r.lead_h + " h" : "late")}</td></tr>`).join("")}</table>
+        <div class="meta">Every place is timed against the first flood (${fmt(rec.first_flood)}), the earliest damage on record. Warnings use only rain that had already fallen. Source: <a href="${esc(rec.url || "#")}" target="_blank" rel="noopener" style="color:#67e8f9">${esc(rec.source)}</a>.${rec.other_warned.length ? " Also warned, no record either way: " + rec.other_warned.map((o) => esc(o.zone)).join(", ") + "." : ""}</div></div>`;
     $("check").classList.remove("muted");
-    $("check").innerHTML = `<p class="meta" style="margin:8px 0">Where did the Predictor's high-risk cells (≥ ${Math.round(validation.risk_high_threshold * 100)}%) line up with what satellites saw after the event? A cell counts when at least ${Math.round(validation.wet_share_threshold * 100)}% of it was new water${src.obs && src.obs.signal === "change" ? " or ground stripped bare by the flood" : ""}.</p>`
+    $("check").innerHTML = recCard + `<p class="meta" style="margin:8px 0">Where did the Predictor's high-risk cells (≥ ${Math.round(validation.risk_high_threshold * 100)}%) line up with what satellites saw after the event? A cell counts when at least ${Math.round(validation.wet_share_threshold * 100)}% of it was new water${src.obs && src.obs.signal === "change" ? " or ground stripped bare by the flood" : ""}.</p>`
       + Object.keys(src).map((k) => card(k, satName(k))).join("")
-      + (meta.rain_mode === "hindsight" ? `<p class="meta">Backtest with hindsight rain: no weather forecast from that time is archived, so this run uses the rain that actually fell. It tests the flood model, not the forecast.</p>`
+      + (meta.rain_mode === "hindsight" ? `<p class="meta">No weather forecast from that time is archived, so at each hour Sentinel only knew the rain that had already fallen, and assumed the last ${meta.warning_mode ? "3 h of rain would continue" : "rain would continue"} (a nowcast). Nothing from later hours is used for warnings.</p>`
         : meta.rain_mode ? `<p class="meta">True backtest: Sentinel only saw the rain forecast issued ${esc(meta.rain_mode.replace("forecast ", ""))}, as archived by Open-Meteo.</p>` : "")
       + `<p class="meta">Free Copernicus and USGS Landsat data via Microsoft Planetary Computer. Prototype model, uncalibrated: this is an honest check, not a claim of accuracy.</p>`;
     $("check").addEventListener("click", (e) => {
@@ -498,7 +507,7 @@
   $("pick-cancel").onclick = (e) => { e.preventDefault(); setPicking(false); };
   map.on("click", (ev) => { if (!picking) return; ev.picked = true; setPicking(false); watchPoint(ev.latlng.lat, ev.latlng.lng); });
   // first visit (no place watched yet, nothing asked for in the URL): open live where the user is
-  if (!qs.get("dataset") && !sc.items.some((it) => it.group === "Live · recent places")) {
+  if (!window.SENTINEL_STATIC && !qs.get("dataset") && !sc.items.some((it) => it.group === "Live · recent places")) {
     myLocation().then((c) => watchPoint(c.latitude, c.longitude)).catch(() => {});
   }
 
